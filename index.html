@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>GemMoney v12</title>
+    <title>GemMoney v13</title>
 
 	<link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#121212">
@@ -140,14 +140,14 @@
         </div>
     </div>
 
-    <footer>
-        <div class="flex gap-2">
-            <button onclick="openCSV()" class="btn-gray">CSV</button>
-            <button onclick="exportJSON()" class="btn-gray">JSON</button>
-            <label class="btn-gray" style="padding:8px">Import<input type="file" style="display:none" onchange="importJSON(event)"></label>
-        </div>
-        <button onclick="manageCats()" style="color:#666">Edit Cats</button>
-    </footer>
+	<footer>
+    	<div class="flex gap-2">
+	        <button onclick="openExportModal('csv')" class="btn-gray">CSV</button>
+	        <button onclick="openExportModal('json')" class="btn-gray">JSON</button>
+	        <label class="btn-gray" style="padding:8px">Import<input type="file" style="display:none" onchange="importJSON(event)"></label>
+	    </div>
+	    <button onclick="manageCats()" style="color:#666">Edit Cats</button>
+	</footer>
 
     <div id="modal" onclick="this.style.display='none'">
         <div class="card" style="width:80%; max-height:70%; overflow:auto" onclick="event.stopPropagation()">
@@ -461,22 +461,73 @@
             m.style.display = 'flex';
         }
         function jumpToYear(y) { focus.setFullYear(y); render(); document.getElementById('modal').style.display='none'; }
-        function openCSV() {
-            const m = document.getElementById('modal'), b = document.getElementById('m-body');
-            document.getElementById('m-title').innerText = "出力：月を選択";
-            b.innerHTML = [1,2,3,4,5,6,7,8,9,10,11,12].map(m => `<div class="card" onclick="doCSV(${m})">${m}月</div>`).join('');
-            m.style.display = 'flex';
-        }
-        function doCSV(m) {
-            const p = `${focus.getFullYear()}-${m.toString().padStart(2,'0')}`;
-            const f = db.filter(i => i.date.startsWith(p));
-            let csv = "\uFEFF日付,カテゴリ,項目,金額\n" + f.map(r=>`${r.date},${r.category},${r.title},${r.amount}`).join("\n");
-            const a = document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download=`GemMoney_${p}.csv`; a.click();
-            document.getElementById('modal').style.display='none';
-        }
-        function exportJSON() {
-            const a = document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify({db,cats})],{type:'application/json'})); a.download="GemMoney_Backup.json"; a.click();
-        }
+
+		let exportFormat = 'json';
+
+		function openExportModal(format) {
+		    exportFormat = format;
+		    const m = document.getElementById('modal');
+		    const b = document.getElementById('m-body');
+		    document.getElementById('m-title').innerText = `${format.toUpperCase()} 出力期間を選択`;
+    
+		    b.style.gridTemplateColumns = 'repeat(2, 1fr)';
+		    b.innerHTML = `
+		        <button class="card" onclick="runExport('all')" style="padding:15px; text-align:center;">全期間</button>
+		        <button class="card" onclick="runExport('year')" style="padding:15px; text-align:center;">今年</button>
+		        <button class="card" onclick="runExport('3months')" style="padding:15px; text-align:center;">直近3ヶ月</button>
+		        <button class="card" onclick="runExport('month')" style="padding:15px; text-align:center;">今月</button>
+		    `;
+		    m.style.display = 'flex';
+		}
+
+		function runExport(rangeType) {
+		    const now = new Date();
+		    let filteredDb = [];
+		    let filenameSuffix = "";
+
+		    if (rangeType === 'all') {
+		        filteredDb = [...db];
+		        filenameSuffix = "all";
+		    } else if (rangeType === 'year') {
+		        const thisYear = now.getFullYear().toString();
+		        filteredDb = db.filter(i => i.date.startsWith(thisYear));
+		        filenameSuffix = `${thisYear}`;
+		    } else if (rangeType === '3months') {
+		        // 当月を含む直近3ヶ月（90日前以降）
+		        const cutoff = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+		        const cutoffStr = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, '0')}-01`;
+		        filteredDb = db.filter(i => i.date >= cutoffStr);
+		        filenameSuffix = "recent_3months";
+		    } else if (rangeType === 'month') {
+		        const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+		        filteredDb = db.filter(i => i.date.startsWith(thisMonth));
+		        filenameSuffix = thisMonth;
+		    }
+
+		    if (exportFormat === 'json') {
+		        // 今後のPC用アプリで読み込みやすいよう構造化
+		        const payload = {
+		            exportedAt: new Date().toISOString(),
+		            range: rangeType,
+		            cats: cats,
+		            db: filteredDb
+		        };
+		        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+		        const a = document.createElement('a');
+		        a.href = URL.createObjectURL(blob);
+		        a.download = `GemMoney_${filenameSuffix}.json`;
+		        a.click();
+		    } else {
+		        let csv = "\uFEFF日付,カテゴリ,項目,金額\n" + filteredDb.map(r => `${r.date},${r.category},${r.title},${r.amount}`).join("\n");
+		        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+		        const a = document.createElement('a');
+		        a.href = URL.createObjectURL(blob);
+		        a.download = `GemMoney_${filenameSuffix}.csv`;
+		        a.click();
+		    }
+
+		    document.getElementById('modal').style.display = 'none';
+		}
         function importJSON(e) {
             const r = new FileReader(); r.onload=(ev)=>{
                 const d = JSON.parse(ev.target.result);
