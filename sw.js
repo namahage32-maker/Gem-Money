@@ -1,29 +1,53 @@
-const CACHE_NAME = 'gemmoney-cache-v1';
+const CACHE_NAME = 'gemmoney-cache-v13';
+
 const urlsToCache = [
-  './index.html', // お手元のHTMLファイル名に合わせる
+  './index.html',
   './manifest.json',
   './icon.png'
 ];
 
-// インストール時にファイルをキャッシュに保存
+// インストール
 self.addEventListener('install', function(event) {
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then(function(cache) {
         return cache.addAll(urlsToCache);
       })
+      .then(function() {
+        return self.skipWaiting();
+      })
   );
 });
 
-// オフライン時はキャッシュからファイルを返す
+// 古いキャッシュを削除
+self.addEventListener('activate', function(event) {
+  event.waitUntil(
+    caches.keys().then(function(cacheNames) {
+      return Promise.all(
+        cacheNames
+          .filter(function(cacheName) {
+            return cacheName !== CACHE_NAME;
+          })
+          .map(function(cacheName) {
+            return caches.delete(cacheName);
+          })
+      );
+    }).then(function() {
+      return self.clients.claim();
+    })
+  );
+});
+
+// 通常はネットワークを優先。
+// オフライン時のみキャッシュを使用。
 self.addEventListener('fetch', function(event) {
   event.respondWith(
-    caches.match(event.request)
+    fetch(event.request)
       .then(function(response) {
-        if (response) {
-          return response; // キャッシュがあればそれを返す（完全オフライン動作）
-        }
-        return fetch(event.request); // なければネットワークを取りに行く
+        return response;
+      })
+      .catch(function() {
+        return caches.match(event.request);
       })
   );
 });
